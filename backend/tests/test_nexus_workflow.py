@@ -164,6 +164,9 @@ async def test_approval_scope_and_ownership(client, app, org):
     assert (await client.post(f"/api/v1/remediations/{plan['id']}/approve", json={}, headers=who(org["mei"]))).status_code == 404
     legacy = await client.post(f"/api/v1/approvals/{plan['approval_id']}/decision", json={"decision": "approve", "approver": "someone"}, headers=H)
     assert legacy.status_code == 409 and "remediations" in legacy.json()["error"]["message"]
+    # the legacy (org-agnostic) ticket approval views never show device approvals
+    assert (await client.get(f"/api/v1/approvals/{plan['approval_id']}", headers=H)).status_code == 404
+    assert all(a["id"] != plan["approval_id"] for a in (await client.get("/api/v1/approvals", headers=H)).json())
 
 
 async def _mcp(tool: str, args: dict) -> tuple[bool, str]:
@@ -310,7 +313,8 @@ async def test_triage_failure_is_visible_and_retryable(client, app, org, script)
             return original(messages, schema)
 
     app.state.nexus.deps.llm.responses = Healed()
-    r = await client.post(f"/api/v1/runs/{run['id']}/retry", headers=H)
+    assert (await client.post(f"/api/v1/runs/{run['id']}/retry", headers=who(org["lukas"]))).status_code == 404
+    r = await client.post(f"/api/v1/runs/{run['id']}/retry", headers=who(org["marcus"]))
     assert r.status_code == 202
     await app.state.nexus.wait_idle(30)
     assert (await run_of(client, conv, org["marcus"]))["status"] == "completed"
@@ -340,6 +344,16 @@ async def test_prompt_injection_gets_no_extra_power(client, app, org):
     assert [p["action_id"] for p in plans] == ["restart_simulated_service"]  # only the catalog action for the measured fault
     async with dbs.session_scope() as s:
         assert (await s.execute(select(func.count()).select_from(RemediationExecution))).scalar_one() == 0
+
+
+async def test_nexus_runs_are_tenant_scoped_on_the_legacy_run_api(client, app, org):
+    conv = await chat(client, app, org["marcus"], org["devices"]["NW-LT-MARCUS"], "disk full")
+    url = f"/api/v1/runs/{conv['run_id']}"
+    assert (await client.get(url)).status_code == 401                              # no identity
+    assert (await client.get(url, headers=who(org["lukas"]))).status_code == 404    # other organization
+    assert (await client.get(url, headers=who(org["priya"]))).status_code == 404    # same org, not her incident
+    assert (await client.get(url, headers=who(org["kenji"]))).status_code == 200    # IT staff
+    assert (await client.get(f"{url}/events", params={"as_employee": org["lukas"]})).status_code == 404
 
 
 async def test_out_of_scope_and_device_choice(client, app, org):

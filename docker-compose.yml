@@ -34,6 +34,7 @@ services:
       API_KEY: ${SUPPORT_API_KEY:-dev-only-change-me}
       RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-120}
     ports: ["127.0.0.1:${API_PORT:-8101}:8000"]
+    volumes: ["./evals:/evals:ro"]           # Observability shows the latest evals/nexus_results.json summary
     networks: [default, platform]
     depends_on:
       support-mcp: { condition: service_healthy }

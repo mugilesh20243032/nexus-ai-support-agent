@@ -3,3 +3,34 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* NEXUS AI "midnight" theme. A project-level override of the shared tokens (shared/ stays untouched): it applies in dark
+   mode and when the theme follows the system; choosing Light in the theme toggle still gives the light palette. */
+:root[data-accent="nexus"] { --accent: 8 145 178; --accent-ink: 255 255 255; --accent-2: 124 58 237; }
+:root[data-accent="nexus"]:not([data-theme="light"]) {
+  --bg: 6 10 24; --surface: 12 18 38; --surface-2: 18 26 52; --line: 33 45 82;
+  --ink: 226 234 248; --muted: 143 158 191; --faint: 92 106 140;
+  --nav: 4 7 18; --nav-ink: 150 166 199; --nav-active: 20 30 60;
+  --ok: 52 211 153; --warn: 251 191 36; --danger: 251 113 133; --info: 96 165 250; --pending: 167 139 250;
+  --accent: 34 211 238; --accent-ink: 4 12 24; --accent-2: 167 139 250;
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.5);
+  --shadow-md: 0 10px 30px rgb(0 0 0 / 0.55);
+  color-scheme: dark;
+}
+:root[data-accent="nexus"]:not([data-theme="light"]) body {
+  background:
+    radial-gradient(1200px 600px at 85% -10%, rgb(34 211 238 / 0.07), transparent 60%),
+    radial-gradient(900px 500px at -10% 110%, rgb(167 139 250 / 0.07), transparent 60%),
+    rgb(var(--bg));
+  background-attachment: fixed;
+}
+
+@layer components {
+  /* glass panel used by NEXUS sections */
+  .nx-panel { @apply rounded-lg border border-line bg-surface/80 shadow-sm backdrop-blur; }
+  .nx-glow { box-shadow: 0 0 0 1px rgb(var(--accent) / 0.25), 0 0 24px rgb(var(--accent) / 0.12); }
+  .nx-kicker { @apply text-2xs font-semibold uppercase tracking-[0.14em] text-faint; }
+}
+
+@keyframes nx-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+.nx-live-dot { animation: nx-pulse 1.6s ease-in-out infinite; }

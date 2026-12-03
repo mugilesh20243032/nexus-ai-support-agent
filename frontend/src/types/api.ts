@@ -76,4 +76,7 @@ export interface Stats {
   by_status: Record<string, number>; by_category: Record<string, number>; by_urgency: Record<string, number>; runs_by_status: Record<string, number>;
 }
 
-export interface Meta { workflow: { id: string; label: string }[]; model: string; write_protected: boolean }
+export interface Meta {
+  workflow: { id: string; label: string }[]; model: string; write_protected: boolean;
+  nexus_workflow?: { id: string; label: string; agent: string }[]; host_probe?: boolean;
+}

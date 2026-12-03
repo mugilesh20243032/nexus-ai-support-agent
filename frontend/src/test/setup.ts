@@ -12,3 +12,5 @@ Object.defineProperty(window, "matchMedia", {
 });
 class RO { observe() {} unobserve() {} disconnect() {} }
 (globalThis as unknown as { ResizeObserver: typeof RO }).ResizeObserver = RO;
+// jsdom has no canvas: report "no WebGL" (null) instead of logging a not-implemented error
+HTMLCanvasElement.prototype.getContext = (() => null) as unknown as HTMLCanvasElement["getContext"];

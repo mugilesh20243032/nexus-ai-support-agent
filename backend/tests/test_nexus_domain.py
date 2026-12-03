@@ -118,3 +118,20 @@ async def test_incident_create_links_a_ticket_and_is_scoped(client, org):
         headers=who(org["priya"]),
     )
     assert other.status_code == 403
+
+
+async def test_evaluation_org_is_separate_and_idempotent(client, org):
+    from app.db import session as dbs
+    from app.services.nexus_seed import seed_eval_org
+
+    async with dbs.session_scope() as s:
+        first = await seed_eval_org(s)
+    async with dbs.session_scope() as s:
+        again = await seed_eval_org(s)
+    assert first == again and first["organization"] and first["employee"] and first["daniel"]
+    staff = (await client.get("/api/v1/devices", headers=who(org["rachel"]), params={"limit": 50})).json()
+    assert staff["total"] == 8                                     # the demo org is untouched
+    engs = (await client.get("/api/v1/engineers", headers=who(first["manager"]))).json()
+    assert {e["name"] for e in engs} == {"Daniel Okafor", "Sofia Martins", "Kenji Watanabe", "Grace Liu", "Omar Haddad"}
+    sofia_vpn = next(s for e in engs if e["name"] == "Sofia Martins" for s in e["skills"] if s["skill"] == "vpn")
+    assert sofia_vpn["certified"] is False                          # same certification rules as the demo

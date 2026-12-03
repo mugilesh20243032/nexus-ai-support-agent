@@ -23,6 +23,9 @@ jobs:
       - run: uv sync --frozen --group dev
       - run: uv run ruff check .
       - run: uv run mypy app
+      - name: migrations apply cleanly, match the models, and roll back
+        env: { DATABASE_URL: "postgresql+psycopg://support_app:support-dev@localhost:5432/support_test" }
+        run: uv run alembic upgrade head && uv run alembic check && uv run alembic downgrade base
       - run: uv run pytest -q
 
   frontend:

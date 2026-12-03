@@ -34,7 +34,7 @@ async function approve(page: Page, decision: "Approve & run" | "Reject") {
 }
 
 test("dashboard renders live KPIs and charts", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/support");
   await expect(page.getByRole("heading", { name: "Operations dashboard" })).toBeVisible();
   for (const kpi of ["Open tickets", "Pending approvals", "Escalated"]) await expect(page.getByText(kpi, { exact: true })).toBeVisible();
   await expect(page.getByText("Tickets by category")).toBeVisible();

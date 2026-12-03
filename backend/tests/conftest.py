@@ -97,7 +97,18 @@ def nexus_script(name: str, messages: list[dict], t: str) -> dict:
 def settings() -> Settings:
     return Settings(database_url=SecretStr(TEST_DB), api_key=SecretStr(API_KEY), embedder="hash", kb_dir=KB_DIR,
                     retrieval_min_score=0.05, rate_limit_per_minute=10_000, log_json=False, mcp_timeout_s=10,
-                    langfuse_host=None, nexus_demo_seed=False, nexus_min_score=0.05)
+                    langfuse_host=None, nexus_demo_seed=False, nexus_min_score=0.05, host_probe_url=None, host_probe_token=None)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def no_host_probe():
+    """The in-process MCP server reads process settings; tests must not depend on a probe running on the developer's machine."""
+    from app.device_gateway.adapters import Registry
+    from app.mcp_server.device_tools import set_registry
+
+    set_registry(Registry())
+    yield
+    set_registry(None)
 
 
 @pytest.fixture(scope="session", autouse=True)

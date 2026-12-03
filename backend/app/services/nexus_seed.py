@@ -30,6 +30,44 @@ SKILLS = [
 ORG_SETTINGS = {"autonomous_r1": True, "approval_ttl_minutes": 30, "accept_sla_minutes": 15, "simulation_mode": "automatic"}
 
 
+# The engineer roster (name, team, title, availability, capacity, [(skill, proficiency, certification days from today)])
+ENGINEERS: list[tuple[str, str, str, str, int, list[tuple[str, int, int | None]]]] = [
+    (
+        "Daniel Okafor",
+        "network",
+        "Senior Network Engineer",
+        "available",
+        3,
+        [("networking", 5, None), ("vpn", 5, 300), ("dns", 4, None), ("wifi", 3, None)],
+    ),
+    (
+        "Sofia Martins",
+        "network",
+        "Network Engineer",
+        "available",
+        3,
+        [("networking", 4, None), ("vpn", 4, -20), ("wifi", 5, None), ("dns", 3, None)],
+    ),  # VPN certification lapsed
+    (
+        "Kenji Watanabe",
+        "endpoint",
+        "Endpoint Engineer",
+        "available",
+        4,
+        [("desktop_support", 5, None), ("application_support", 4, None), ("patch_management", 4, 200)],
+    ),
+    ("Grace Liu", "security", "Security Analyst", "available", 2, [("endpoint_security", 5, 365), ("incident_response", 4, 365)]),
+    (
+        "Omar Haddad",
+        "service_desk",
+        "Service Desk Engineer",
+        "busy",
+        5,
+        [("desktop_support", 3, None), ("application_support", 3, None), ("networking", 2, None)],
+    ),
+]
+
+
 def _cert(days: int | None) -> date | None:
     return None if days is None else date.today() + timedelta(days=days)
 
@@ -68,42 +106,7 @@ async def seed(s: AsyncSession, *, with_real_devices: bool = True) -> dict[str, 
         "tom": person(org, "Tom Becker", "tom.becker@northwind.example", department="Marketing", title="Designer"),
         "elena": person(org, "Elena Rossi", "elena.rossi@northwind.example", department="HR", title="HR Partner"),
     }
-    engineers: list[tuple[str, str, str, str, int, list[tuple[str, int, int | None]]]] = [
-        (
-            "Daniel Okafor",
-            "network",
-            "Senior Network Engineer",
-            "available",
-            3,
-            [("networking", 5, None), ("vpn", 5, 300), ("dns", 4, None), ("wifi", 3, None)],
-        ),
-        (
-            "Sofia Martins",
-            "network",
-            "Network Engineer",
-            "available",
-            3,
-            [("networking", 4, None), ("vpn", 4, -20), ("wifi", 5, None), ("dns", 3, None)],
-        ),  # VPN certification lapsed
-        (
-            "Kenji Watanabe",
-            "endpoint",
-            "Endpoint Engineer",
-            "available",
-            4,
-            [("desktop_support", 5, None), ("application_support", 4, None), ("patch_management", 4, 200)],
-        ),
-        ("Grace Liu", "security", "Security Analyst", "available", 2, [("endpoint_security", 5, 365), ("incident_response", 4, 365)]),
-        (
-            "Omar Haddad",
-            "service_desk",
-            "Service Desk Engineer",
-            "busy",
-            5,
-            [("desktop_support", 3, None), ("application_support", 3, None), ("networking", 2, None)],
-        ),
-    ]
-    for name, team, title, avail, cap, sk in engineers:
+    for name, team, title, avail, cap, sk in ENGINEERS:
         e = person(
             org,
             name,
@@ -179,15 +182,49 @@ async def seed(s: AsyncSession, *, with_real_devices: bool = True) -> dict[str, 
     return {"organization": str(org.id), "manager": str(staff.id), **{k: str(v.id) for k, v in employees.items()}}
 
 
+EVAL_SLUG = "fabrikam-eval"
+
+
+async def seed_eval_org(s: AsyncSession) -> dict[str, str]:
+    """A separate synthetic organization for evals/run_nexus_eval.py, so evaluation incidents never mix with the demo.
+    Same engineer roster and certifications as Northwind; capacity is raised so 150 escalations stay matchable (the
+    matching filters, certification rules and score are unchanged). Idempotent: returns the existing ids when present."""
+    org = (await s.execute(select(Organization).where(Organization.slug == EVAL_SLUG))).scalars().first()
+    if org is None:
+        skills = await ensure_skills(s)
+        org = Organization(name="Fabrikam Evaluation (synthetic)", slug=EVAL_SLUG, settings=dict(ORG_SETTINGS))
+        s.add(org)
+        await s.flush()
+        s.add(Employee(organization_id=org.id, name="Eval Manager", email="manager@fabrikam-eval.example", role="it_manager", is_simulated=True,
+                       department="IT", team="service_desk"))
+        s.add(Employee(organization_id=org.id, name="Eval Employee", email="employee@fabrikam-eval.example", is_simulated=True, department="Ops"))
+        for name, team, title, avail, _cap, sk in ENGINEERS:
+            e = Employee(organization_id=org.id, name=name, email=f"{name.split()[0].lower()}@fabrikam-eval.example", role="engineer",
+                         is_simulated=True, department="IT", team=team, title=title, availability=avail, max_concurrent=200)
+            s.add(e)
+            await s.flush()
+            for sname, lvl, days in sk:
+                s.add(EmployeeSkill(employee_id=e.id, skill_id=skills[sname].id, proficiency=lvl, certified_until=_cert(days)))
+        await s.flush()
+    people = (await s.execute(select(Employee).where(Employee.organization_id == org.id))).scalars().all()
+    return {"organization": str(org.id), **{e.email.split("@")[0]: str(e.id) for e in people}}
+
+
 async def main() -> None:
+    import json
+    import sys
+
     from ..config import get_settings
     from ..db.session import dispose, init_engine, session_scope
 
     init_engine(get_settings().database_url.get_secret_value(), pool_size=2)
     async with session_scope() as s:
-        out = await seed(s)
+        if "--eval-org" in sys.argv:
+            print(json.dumps(await seed_eval_org(s)))
+        else:
+            out = await seed(s)
+            print("seeded NEXUS demo organizations" if out else "organizations already present: skipping")
     await dispose()
-    print("seeded NEXUS demo organizations" if out else "organizations already present: skipping")
 
 
 if __name__ == "__main__":
