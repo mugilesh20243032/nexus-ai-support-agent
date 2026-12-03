@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from ...device_gateway.actions import ISSUE_CODES
 
@@ -22,6 +22,12 @@ class Triage(BaseModel):
     summary: str = Field(max_length=200, description="one sentence restating the problem")
     in_scope: bool = Field(description="false if this is not an IT/device support request")
     confidence: float = Field(ge=0, le=1)
+
+    @model_validator(mode="after")
+    def _distinct_secondary(self) -> Triage:
+        """Small models often repeat the primary category as a secondary one; keep the list distinct and ordered."""
+        self.secondary_categories = [c for c in dict.fromkeys(self.secondary_categories) if c != self.category]
+        return self
 
 
 class RootCauseIssue(BaseModel):

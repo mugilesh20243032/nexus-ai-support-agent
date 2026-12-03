@@ -200,3 +200,11 @@ async def test_host_probe_round_trip_and_token():
             await HostProbeAdapter("http://127.0.0.1:1", "x", timeout_s=1).get_health(d)
     finally:
         srv.shutdown()
+
+
+def test_triage_secondary_categories_are_distinct():
+    from app.agents.nexus.schemas import Triage
+
+    t = Triage(category="performance", secondary_categories=["performance", "vpn", "vpn"], severity="sev2", urgency="high",
+               summary="slow", in_scope=True, confidence=0.7)
+    assert t.secondary_categories == ["vpn"]
