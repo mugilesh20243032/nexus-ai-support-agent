@@ -1,0 +1,93 @@
+# AI Support Operations Agent.
+# Start the shared services first (../ai-platform-infra: docker compose up -d), then:
+#   docker compose up --build -d                    -> UI http://localhost:4101 · API docs http://localhost:8101/api/docs
+#   docker compose --profile seed run --rm seed     -> load the synthetic dev tickets
+#   docker compose --profile e2e run --rm e2e       -> Playwright journeys (screenshots + video in e2e/artifacts)
+# Without the shared stack: docker compose -f docker-compose.yml -f docker-compose.standalone.yml up --build
+name: support-ops
+
+x-backend-env: &backend-env
+  DATABASE_URL: postgresql+psycopg://support_app:${SUPPORT_DB_PASSWORD:-support-dev}@postgres:5432/support
+  QDRANT_URL: http://qdrant:6333
+  LLM_MODEL: ${LLM_MODEL:-ollama_chat/qwen2.5:3b}
+  LLM_BASE_URL: ${LLM_BASE_URL:-http://ollama:11434}
+  LLM_API_KEY: ${LLM_API_KEY:-}
+  LLM_TIMEOUT_S: ${LLM_TIMEOUT_S:-120}
+  LANGFUSE_HOST: ${LANGFUSE_HOST:-}
+  LANGFUSE_PUBLIC_URL: ${LANGFUSE_PUBLIC_URL:-http://localhost:3100}
+  LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+  LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+
+services:
+  support-api:
+    build: { context: ., dockerfile: backend/Dockerfile }
+    image: support-ops-api:local
+    restart: unless-stopped
+    environment:
+      <<: *backend-env
+      MCP_URL: http://support-mcp:8200/mcp
+      API_KEY: ${SUPPORT_API_KEY:-dev-only-change-me}
+      RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-120}
+    ports: ["127.0.0.1:${API_PORT:-8101}:8000"]
+    networks: [default, platform]
+    depends_on:
+      support-mcp: { condition: service_healthy }
+
+  support-mcp:
+    image: support-ops-api:local
+    restart: unless-stopped
+    command: ["python", "-m", "app.mcp_server"]
+    environment:
+      <<: *backend-env
+      FAULT_INJECTION_ENABLED: ${FAULT_INJECTION_ENABLED:-false}
+    networks: [default, platform]          # no host port: only the API can reach the tool server
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8200/health', timeout=3)"]
+      interval: 10s
+      timeout: 4s
+      retries: 6
+      start_period: 15s
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  migrate:                                  # schema migrations run once before the services start
+    image: support-ops-api:local
+    build: { context: ., dockerfile: backend/Dockerfile }
+    command: ["alembic", "upgrade", "head"]
+    environment: *backend-env
+    networks: [platform]
+    restart: "no"
+
+  support-web:
+    build: ./frontend
+    image: support-ops-web:local
+    restart: unless-stopped
+    environment:
+      API_UPSTREAM: support-api:8000
+      API_KEY: ${SUPPORT_API_KEY:-dev-only-change-me}
+    ports: ["127.0.0.1:${WEB_PORT:-4101}:80"]
+    depends_on:
+      support-api: { condition: service_healthy }
+
+  seed:
+    image: support-ops-api:local
+    profiles: ["seed"]
+    command: ["python", "-m", "app.services.seed"]
+    environment: *backend-env
+    networks: [platform]
+
+  e2e:
+    build: ./e2e
+    image: support-ops-e2e:local
+    profiles: ["e2e"]
+    environment:
+      BASE_URL: http://support-web
+    volumes: ["./e2e/artifacts:/e2e/artifacts"]
+    depends_on:
+      support-web: { condition: service_healthy }
+
+networks:
+  platform:
+    name: ai-platform
+    external: true

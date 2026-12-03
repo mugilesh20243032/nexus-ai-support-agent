@@ -1,0 +1,52 @@
+/* Design tokens (RGB triplets so Tailwind can apply alpha). Light + dark; each app sets data-accent on <html>. */
+:root {
+  --bg: 246 247 250; --surface: 255 255 255; --surface-2: 241 243 247; --line: 225 229 236;
+  --ink: 17 24 39; --muted: 100 110 128; --faint: 148 158 176;
+  --nav: 15 23 42; --nav-ink: 203 213 225; --nav-active: 30 41 59;
+  --ok: 22 163 74; --warn: 202 138 4; --danger: 220 38 38; --info: 37 99 235; --pending: 124 58 237;
+  --accent: 79 70 229; --accent-ink: 255 255 255;
+  --radius: 10px;
+  --shadow-sm: 0 1px 2px rgb(15 23 42 / 0.06);
+  --shadow-md: 0 4px 16px rgb(15 23 42 / 0.08);
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  --bg: 11 15 25; --surface: 17 24 39; --surface-2: 24 32 48; --line: 38 48 66;
+  --ink: 229 233 240; --muted: 148 158 176; --faint: 100 110 128;
+  --nav: 8 12 21; --nav-ink: 148 163 184; --nav-active: 24 32 48;
+  --ok: 74 222 128; --warn: 250 204 21; --danger: 248 113 113; --info: 96 165 250; --pending: 167 139 250;
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-md: 0 8px 24px rgb(0 0 0 / 0.45);
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):not([data-theme="dark"]) {
+    --bg: 11 15 25; --surface: 17 24 39; --surface-2: 24 32 48; --line: 38 48 66;
+    --ink: 229 233 240; --muted: 148 158 176; --faint: 100 110 128;
+    --nav: 8 12 21; --nav-ink: 148 163 184; --nav-active: 24 32 48;
+    --ok: 74 222 128; --warn: 250 204 21; --danger: 248 113 113; --info: 96 165 250; --pending: 167 139 250;
+    --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
+    --shadow-md: 0 8px 24px rgb(0 0 0 / 0.45);
+    color-scheme: dark;
+  }
+}
+
+/* per-product accents */
+:root[data-accent="support"]   { --accent: 79 70 229; }
+:root[data-accent="analyst"]   { --accent: 13 148 136; }
+:root[data-accent="incidents"] { --accent: 234 88 12; }
+:root[data-accent="evals"]     { --accent: 192 38 211; }
+:root[data-theme="dark"][data-accent="support"]   { --accent: 129 140 248; --accent-ink: 15 23 42; }
+:root[data-theme="dark"][data-accent="analyst"]   { --accent: 45 212 191; --accent-ink: 15 23 42; }
+:root[data-theme="dark"][data-accent="incidents"] { --accent: 251 146 60; --accent-ink: 15 23 42; }
+:root[data-theme="dark"][data-accent="evals"]     { --accent: 232 121 249; --accent-ink: 15 23 42; }
+
+html, body { background: rgb(var(--bg)); color: rgb(var(--ink)); }
+body { -webkit-font-smoothing: antialiased; font-feature-settings: "cv11", "ss01"; }
+:focus-visible { outline: 2px solid rgb(var(--accent)); outline-offset: 2px; }
+::selection { background: rgb(var(--accent) / 0.2); }
+
+@keyframes shimmer { 100% { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}

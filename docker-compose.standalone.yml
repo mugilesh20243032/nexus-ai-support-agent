@@ -1,0 +1,55 @@
+# Run this repo on its own, without ../ai-platform-infra:
+#   docker compose -f docker-compose.yml -f docker-compose.standalone.yml up --build -d
+# Adds a private Postgres, Qdrant and Ollama (CPU by default; GPU: see the ollama service). Tracing stays off.
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: support_app
+      POSTGRES_PASSWORD: ${SUPPORT_DB_PASSWORD:-support-dev}
+      POSTGRES_DB: support
+    volumes: ["sa-pg:/var/lib/postgresql/data"]
+    networks: [platform]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U support_app -d support"], interval: 3s, timeout: 3s, retries: 20 }
+
+  qdrant:
+    image: qdrant/qdrant:v1.17.1
+    volumes: ["sa-qdrant:/qdrant/storage"]
+    networks: [platform]
+    healthcheck: { test: ["CMD", "bash", "-c", ":> /dev/tcp/127.0.0.1/6333"], interval: 5s, timeout: 3s, retries: 20 }
+
+  ollama:
+    image: ollama/ollama:0.40.18
+    volumes: ["sa-ollama:/root/.ollama"]
+    networks: [platform]
+    healthcheck: { test: ["CMD", "ollama", "list"], interval: 10s, timeout: 5s, retries: 12 }
+    # NVIDIA GPU: uncomment
+    # deploy: { resources: { reservations: { devices: [{ driver: nvidia, count: all, capabilities: [gpu] }] } } }
+
+  ollama-pull:
+    image: ollama/ollama:0.40.18
+    restart: "no"
+    environment: { OLLAMA_HOST: "http://ollama:11434" }
+    entrypoint: ["sh", "-c", "until ollama list >/dev/null 2>&1; do sleep 2; done; ollama pull qwen2.5:3b"]
+    networks: [platform]
+    depends_on: { ollama: { condition: service_healthy } }
+
+  migrate:
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  support-api:
+    depends_on:
+      support-mcp: { condition: service_healthy }
+      qdrant: { condition: service_healthy }
+      ollama-pull: { condition: service_completed_successfully }
+
+networks:
+  platform:
+    name: support-ops-standalone
+    external: false
+
+volumes:
+  sa-pg:
+  sa-qdrant:
+  sa-ollama:

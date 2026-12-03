@@ -1,0 +1,39 @@
+server {
+    listen 80;
+    server_name _;
+    root /usr/share/nginx/html;
+    client_max_body_size 1m;
+    server_tokens off;
+
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy same-origin always;
+    add_header X-Frame-Options DENY always;
+
+    location /api/ {
+        # Re-resolve the API container per request (Docker DNS) so API restarts never leave a stale IP (502).
+        resolver 127.0.0.11 valid=10s ipv6=off;
+        set $api_upstream http://${API_UPSTREAM};
+        proxy_pass $api_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        # The API key is added here, server-side: it is never shipped to the browser.
+        proxy_set_header X-API-Key "${API_KEY}";
+        proxy_read_timeout 300s;
+        # Server-sent events: stream immediately, never buffer
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_set_header Connection "";
+    }
+
+    location /assets/ {
+        add_header Cache-Control "public, max-age=31536000, immutable";
+        try_files $uri =404;
+    }
+
+    location / {
+        add_header Cache-Control "no-cache";
+        try_files $uri /index.html;
+    }
+}
