@@ -21,6 +21,7 @@ dependencies = [
   "mcp>=2.3,<3",
   "httpx>=0.28",
   "email-validator>=2.2",
+  "psutil>=7.0",                  # real read-only diagnostics (container adapter + host probe)
 ]
 
 [dependency-groups]

@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import JSON, BigInteger, DateTime, ForeignKey, Index, Integer, String, Text, func
+from sqlalchemy import JSON, BigInteger, DateTime, ForeignKey, Index, Integer, String, Text, Uuid, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -53,6 +53,7 @@ class TicketEvent(Base):
 class AgentRun(TimestampMixin, Base):
     __tablename__ = "agent_runs"
     id: Mapped[str] = mapped_column(String(36), primary_key=True)        # uuid; also the LangGraph thread id
+    kind: Mapped[str] = mapped_column(String(16), default="support", server_default="support")   # support|nexus
     ticket_id: Mapped[int] = mapped_column(ForeignKey("tickets.id", ondelete="CASCADE"), index=True)
     status: Mapped[str] = mapped_column(String(24), default="queued", index=True)
     # queued|running|waiting_approval|completed|rejected|failed|insufficient_evidence
@@ -99,9 +100,15 @@ class Approval(TimestampMixin, Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     run_id: Mapped[str] = mapped_column(ForeignKey("agent_runs.id", ondelete="CASCADE"), index=True)
     ticket_id: Mapped[int] = mapped_column(ForeignKey("tickets.id", ondelete="CASCADE"), index=True)
-    action: Mapped[str] = mapped_column(String(40))          # close_ticket|send_customer_reply
+    action: Mapped[str] = mapped_column(String(40))          # close_ticket|send_customer_reply|<remediation action_id>
     payload: Mapped[dict[str, Any]] = mapped_column(JsonType, default=dict)    # exactly what will run if approved
-    status: Mapped[str] = mapped_column(String(16), default="pending", index=True)   # pending|approved|rejected|consumed
+    status: Mapped[str] = mapped_column(String(16), default="pending", index=True)   # pending|approved|rejected|consumed|expired
+    # NEXUS device actions: an approval is scoped to one plan on one device, expires, and is consumed once (re-checked by MCP)
+    organization_id: Mapped[Any | None] = mapped_column(Uuid, ForeignKey("organizations.id", ondelete="CASCADE"))
+    device_id: Mapped[Any | None] = mapped_column(Uuid, ForeignKey("devices.id", ondelete="CASCADE"))
+    plan_id: Mapped[Any | None] = mapped_column(Uuid)
+    risk_level: Mapped[str | None] = mapped_column(String(4))
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     decided_by: Mapped[str | None] = mapped_column(String(80))
     decision_note: Mapped[str | None] = mapped_column(Text)
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -118,3 +125,7 @@ class OutboxMessage(Base):
     subject: Mapped[str] = mapped_column(String(250))
     body: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# NEXUS tables share this metadata (Alembic and tests see one schema)
+from . import nexus_models  # noqa: E402,F401

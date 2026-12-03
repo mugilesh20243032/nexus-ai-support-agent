@@ -102,3 +102,7 @@ async def escalate_ticket(ticket_id: int, team: str, reason: str) -> dict:
         ticket.status, ticket.escalation_team = "escalated", team
         await audit.record(s, ticket_id, "tool_executed", "tool:escalate_ticket", {"team": team, "reason": reason[:500]})
         return {"ok": True, "ticket_id": ticket_id, "status": "escalated", "team": team}
+
+
+# NEXUS device tools register themselves on the same server (imported last: they import ToolDenied and mcp from here)
+from . import device_tools  # noqa: E402,F401

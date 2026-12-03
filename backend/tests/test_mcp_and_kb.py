@@ -32,10 +32,18 @@ async def call(tool, args):
     return r.is_error, " ".join(getattr(x, "text", "") for x in r.content)
 
 
-async def test_mcp_lists_exactly_three_tools():
+async def test_mcp_lists_only_allowlisted_tools():
     async with Client(mcp) as c:
         tools = {t.name for t in (await c.list_tools()).tools}
-    assert tools == {"close_ticket", "send_customer_reply", "escalate_ticket"}
+    ticket_tools = {"close_ticket", "send_customer_reply", "escalate_ticket"}
+    # NEXUS added device tools; the set stays an explicit allowlist (read-only diagnostics, simulated fixes, verification) with no
+    # shell or generic "run" tool
+    device_tools = {"get_device_inventory", "get_device_health", "get_process_status", "check_network", "check_dns", "check_service_status",
+                    "get_disk_usage", "get_security_posture", "get_update_status", "restart_simulated_service", "clear_simulated_temp_files",
+                    "repair_simulated_dns", "restart_simulated_app", "reconnect_simulated_vpn", "verify_remediation",
+                    "apply_simulated_engineer_fix", "verify_device_checks"}
+    assert tools == ticket_tools | device_tools
+    assert not any(w in t for t in tools for w in ("shell", "exec", "command", "run_"))
 
 
 @pytest.mark.parametrize("status", ["pending", "rejected"])

@@ -21,15 +21,16 @@ from ..shared.errors import AppError, Conflict, NotFound
 from ..shared.logging import get_logger
 from ..shared.tracing import flush, graph_callbacks, run_span
 from .graph import build_graph, safe_error
-from .state import AgentDeps
 
 log = get_logger("runner")
 
 
 class RunManager:
-    def __init__(self, deps: AgentDeps, checkpointer: Any):
+    run_name = "support_run"
+
+    def __init__(self, deps: Any, checkpointer: Any, graph: Any = None):
         self.deps = deps
-        self.graph = build_graph(deps).compile(checkpointer=checkpointer)
+        self.graph = graph.compile(checkpointer=checkpointer) if graph is not None else build_graph(deps).compile(checkpointer=checkpointer)
         self._tasks: set[asyncio.Task] = set()
         self._locks: dict[str, asyncio.Lock] = {}
 
@@ -76,6 +77,9 @@ class RunManager:
             await audit.record(s, run.ticket_id, "run_retried", "user", {}, run_id=run_id)
         self._spawn(run_id, None)
 
+    async def after_failure(self, run_id: str, message: str) -> None:
+        """Hook for subclasses (the NEXUS runner updates its incident and conversation)."""
+
     async def wait_idle(self, timeout_s: float = 30) -> None:
         """Tests/eval: wait until every background run task has settled."""
         if self._tasks:
@@ -101,13 +105,13 @@ class RunManager:
     async def _drive(self, run_id: str, inp: Any) -> None:
         lock = self._locks.setdefault(run_id, asyncio.Lock())
         async with lock:
-            with run_span("support_run", input={"run_id": run_id}, metadata={"run_id": run_id}) as (trace_id, _url):
+            with run_span(self.run_name, input={"run_id": run_id}, metadata={"run_id": run_id}) as (trace_id, _url):
                 if trace_id:
                     async with session_scope() as s:
                         run = await s.get(AgentRun, run_id)
                         if run and not run.trace_id:
                             run.trace_id = trace_id
-                config: RunnableConfig = {"configurable": {"thread_id": run_id}, "callbacks": graph_callbacks(), "run_name": "support_run",
+                config: RunnableConfig = {"configurable": {"thread_id": run_id}, "callbacks": graph_callbacks(), "run_name": self.run_name,
                           "metadata": {"run_id": run_id}}
                 try:
                     await self.graph.ainvoke(inp, config)
@@ -122,5 +126,6 @@ class RunManager:
                                                {"error": msg, "node": run.current_node, "retryable": not isinstance(e, AppError) or
                                                 e.code not in ("tool_denied",)}, run_id=run_id)
                         await audit.run_event(s, run_id, "status", None, "failed", error=msg)
+                    await self.after_failure(run_id, msg)
                 finally:
                     flush()

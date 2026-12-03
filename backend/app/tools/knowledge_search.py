@@ -7,6 +7,7 @@ import re
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from qdrant_client import AsyncQdrantClient
 from qdrant_client.models import Distance, FieldCondition, Filter, MatchAny, PointStruct, VectorParams
@@ -33,13 +34,14 @@ class Chunk:
     title: str
     section: str
     text: str
+    domain: str = "support"
 
 
 def _slug(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")[:60] or "section"
 
 
-def chunk_markdown(doc_id: str, markdown: str) -> list[Chunk]:
+def chunk_markdown(doc_id: str, markdown: str, domain: str = "support") -> list[Chunk]:
     """One chunk per '## ' section (long sections split on paragraphs). The '# ' title is kept on every chunk."""
     title_m = re.search(r"^# (.+)$", markdown, re.M)
     title = title_m.group(1).strip() if title_m else doc_id
@@ -61,16 +63,21 @@ def chunk_markdown(doc_id: str, markdown: str) -> list[Chunk]:
                 continue
             if buf:
                 cid = f"{doc_id}#{_slug(name)}" + (f"-{n}" if n else "")
-                chunks.append(Chunk(cid, doc_id, title, name, buf.strip()))
+                chunks.append(Chunk(cid, doc_id, title, name, buf.strip(), domain))
                 n += 1
             buf = p or ""
     return chunks
 
 
 def load_kb(kb_dir: Path) -> list[Chunk]:
+    """Top-level docs are the customer-support KB (domain "support"); docs in a subfolder use the folder name as their domain
+    (data/knowledge_base/it -> "it", the NEXUS IT runbooks). Each workflow searches only its own domain."""
     chunks: list[Chunk] = []
     for f in sorted(kb_dir.glob("*.md")):
         chunks += chunk_markdown(f.stem, f.read_text(encoding="utf-8"))
+    for sub in sorted(p for p in kb_dir.iterdir() if p.is_dir()):
+        for f in sorted(sub.glob("*.md")):
+            chunks += chunk_markdown(f"{sub.name}-{f.stem}", f.read_text(encoding="utf-8"), domain=sub.name)
     return chunks
 
 
@@ -85,7 +92,7 @@ class KnowledgeBase:
         texts = [f"{c.title}. {c.section}. {c.text}" for c in chunks]
         vectors = await asyncio.to_thread(self.embedder.embed, texts)
         points = [PointStruct(id=str(uuid.uuid5(_NS, c.chunk_id)), vector=v,
-                              payload={"chunk_id": c.chunk_id, "doc_id": c.doc_id, "title": c.title, "section": c.section,
+                              payload={"chunk_id": c.chunk_id, "doc_id": c.doc_id, "title": c.title, "section": c.section, "domain": c.domain,
                                        "text": c.text, "sha": hashlib.sha1(c.text.encode()).hexdigest()[:12]})
                   for c, v in zip(chunks, vectors, strict=True)]
         if points:
@@ -102,10 +109,16 @@ class KnowledgeBase:
         log.info("kb_ingested", chunks=len(points), removed=len(stale), docs=len({c.doc_id for c in chunks}))
         return {"chunks": len(points), "removed": len(stale)}
 
-    async def search(self, query: str, top_k: int = 4, min_score: float = 0.0, doc_ids: list[str] | None = None) -> list[Evidence]:
+    async def search(self, query: str, top_k: int = 4, min_score: float = 0.0, doc_ids: list[str] | None = None,
+                     domain: str | None = None) -> list[Evidence]:
         try:
             [vec] = await asyncio.to_thread(self.embedder.embed, [query])
-            flt = Filter(must=[FieldCondition(key="doc_id", match=MatchAny(any=doc_ids))]) if doc_ids else None
+            must: list[Any] = []
+            if doc_ids:
+                must.append(FieldCondition(key="doc_id", match=MatchAny(any=doc_ids)))
+            if domain:
+                must.append(FieldCondition(key="domain", match=MatchAny(any=[domain])))
+            flt = Filter(must=must) if must else None
             res = await self.client.query_points(self.collection, query=vec, limit=top_k, with_payload=True, query_filter=flt)
         except Exception as e:
             log.warning("kb_search_failed", error_type=type(e).__name__)

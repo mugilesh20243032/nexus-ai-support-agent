@@ -18,6 +18,10 @@ x-backend-env: &backend-env
   LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
   LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
   LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  # NEXUS: read-only diagnostics of this Windows/macOS/Linux computer via backend/host_probe/nexus_probe.py (empty = off)
+  HOST_PROBE_URL: ${HOST_PROBE_URL:-}
+  HOST_PROBE_TOKEN: ${HOST_PROBE_TOKEN:-}
+  NEXUS_DEMO_SEED: ${NEXUS_DEMO_SEED:-true}
 
 services:
   support-api:
@@ -42,6 +46,7 @@ services:
       <<: *backend-env
       FAULT_INJECTION_ENABLED: ${FAULT_INJECTION_ENABLED:-false}
     networks: [default, platform]          # no host port: only the API can reach the tool server
+    extra_hosts: ["host.docker.internal:host-gateway"]   # lets the device gateway reach the optional host probe
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8200/health', timeout=3)"]
       interval: 10s

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, Header, Query
+from fastapi import APIRouter, Depends, Header, Query, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,7 +18,7 @@ from ..shared.tracing import trace_url
 from .deps import runner, write_guard
 
 router = APIRouter(prefix="/api/v1", tags=["runs", "approvals"])
-TERMINAL = {"completed", "rejected", "failed", "insufficient_evidence"}
+TERMINAL = {"completed", "rejected", "failed", "insufficient_evidence", "escalated", "out_of_scope", "needs_input"}
 
 
 async def _run_out(s: AsyncSession, run: AgentRun) -> RunOut:
@@ -63,8 +63,11 @@ async def run_events(run_id: str, after: int = Query(0, ge=0), last_event_id: st
 
 
 @router.post("/runs/{run_id}/retry", status_code=202, dependencies=[write_guard()])
-async def retry_run(run_id: str, rm: RunManager = Depends(runner)):
-    await rm.retry(run_id)
+async def retry_run(run_id: str, request: Request, rm: RunManager = Depends(runner)):
+    async with session_scope() as s:
+        run = await s.get(AgentRun, run_id)
+        kind = run.kind if run else "support"
+    await (request.app.state.nexus if kind == "nexus" else rm).retry(run_id)
     return {"run_id": run_id, "status": "running"}
 
 
@@ -95,6 +98,9 @@ async def decide(approval_id: int, body: ApprovalDecision, rm: RunManager = Depe
         a = await s.get(Approval, approval_id, with_for_update=True)
         if a is None:
             raise NotFound("Approval", approval_id)
+        if a.plan_id is not None:
+            raise Conflict("Device actions are decided through /api/v1/remediations/{plan_id}/approve or /reject (identity-checked)",
+                           {"plan_id": str(a.plan_id)})
         if a.status != "pending":
             raise Conflict(f"Approval {approval_id} is already {a.status}")
         run = await s.get(AgentRun, a.run_id, with_for_update=True)

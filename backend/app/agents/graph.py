@@ -100,7 +100,8 @@ def build_graph(deps: AgentDeps) -> StateGraph:
     @instrumented("retrieve_knowledge")
     async def retrieve_knowledge(state: SupportState) -> dict:
         t = state["ticket"]
-        ev = await deps.kb.search(f"{t['subject']}\n{t['body'][:1500]}", top_k=cfg.retrieval_top_k, min_score=cfg.retrieval_min_score)
+        ev = await deps.kb.search(f"{t['subject']}\n{t['body'][:1500]}", top_k=cfg.retrieval_top_k, min_score=cfg.retrieval_min_score,
+                                  domain="support")
         status = "ok" if ev else "insufficient"
         return {"evidence": [e.model_dump() for e in ev], "retrieval_status": status,
                 "_summary": f"{len(ev)} source(s): " + ", ".join(sorted({e.title for e in ev})) if ev
